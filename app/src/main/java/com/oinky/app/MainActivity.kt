@@ -43,7 +43,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.oinky.app.ui.calendar.CalendarScreen
 import com.oinky.app.ui.day.DayScreen
+import com.oinky.app.ui.insights.CategoryInsightsScreen
 import com.oinky.app.ui.insights.InsightsScreen
+import com.oinky.core.Category
+import java.time.YearMonth
 import com.oinky.app.ui.recurring.RecurringScreen
 import com.oinky.app.ui.settings.SettingsScreen
 import com.oinky.app.ui.components.ProvideMoodFaces
@@ -181,7 +184,23 @@ private fun AppNav(destination: String?, onDestinationHandled: () -> Unit) {
                 )
             }
             composable("recurring") { RecurringScreen() }
-            composable("insights") { InsightsScreen() }
+            composable("insights") {
+                InsightsScreen(onOpenCategory = { cat, month -> nav.navigate("insights/category/${cat.name}/$month") })
+            }
+            composable(
+                "insights/category/{category}/{month}",
+                arguments = listOf(
+                    navArgument("category") { type = NavType.StringType },
+                    navArgument("month") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                CategoryInsightsScreen(
+                    category = Category.fromName(entry.arguments!!.getString("category")),
+                    month = YearMonth.parse(entry.arguments!!.getString("month")),
+                    onBack = { nav.popBackStack() },
+                    onOpenDay = nav::openDay,
+                )
+            }
             composable("settings") { SettingsScreen() }
         }
     }

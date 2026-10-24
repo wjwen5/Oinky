@@ -61,6 +61,7 @@ It updates straight away whenever you add entries, and at midnight.
 Extras already built in:
 - **Learns your categories.** If you change a suggested category, the app remembers that phrase or merchant for next time.
 - **Spots recurring patterns.** If you log something like "haircut" about once a month by hand, the Recurring tab offers to track it.
+- **Category drill-down.** In Insights, tap a category to see its total for this month, 3 months or 12 months, its share of your spending, a 6-month trend, and **what you spent on, ranked from most to least**. Entries are grouped by keyword, so "Dinner", "dinner with Mei" and "dinner at hawker" all count as **Dinner**. Tap a keyword to see the entries behind it.
 - **Mood × money insights.** Shows your average daily spending for each mood, with a headline such as "You spend 2.3× more on low-mood days". It also shows spending by category and by original currency.
 - **Evening nudge.** After 8pm, if today's diary is still empty, you get a reminder.
 

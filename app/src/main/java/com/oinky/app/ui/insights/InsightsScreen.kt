@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
+import kotlin.math.roundToInt
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,12 +64,14 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
+data class CategorySpend(val category: Category, val total: BigDecimal, val count: Int)
+
 data class InsightsState(
     val month: YearMonth = YearMonth.now(),
     val main: String = "SGD",
     val spent: BigDecimal = BigDecimal.ZERO,
     val income: BigDecimal = BigDecimal.ZERO,
-    val byCategory: List<Pair<Category, BigDecimal>> = emptyList(),
+    val byCategory: List<CategorySpend> = emptyList(),
     val byCurrency: List<Pair<String, BigDecimal>> = emptyList(),
     val byMood: List<MoodSpending> = emptyList(),
     val headline: String? = null,
@@ -96,8 +100,9 @@ class InsightsViewModel(c: AppContainer) : ViewModel() {
                 month = ym, main = main,
                 spent = expenses.sumOf { it.baseAmount },
                 income = monthTxns.filter { it.type == TxnType.INCOME }.sumOf { it.baseAmount },
-                byCategory = expenses.groupBy { it.category }.map { (k, l) -> k to l.sumOf { it.baseAmount } }
-                    .sortedByDescending { it.second },
+                byCategory = expenses.groupBy { it.category }
+                    .map { (k, l) -> CategorySpend(k, l.sumOf { it.baseAmount }, l.size) }
+                    .sortedByDescending { it.total },
                 byCurrency = expenses.groupBy { it.currency }.map { (k, l) -> k to l.sumOf { it.amount } }
                     .sortedByDescending { it.second },
                 byMood = byMood,
@@ -110,7 +115,7 @@ class InsightsViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun InsightsScreen() {
+fun InsightsScreen(onOpenCategory: (Category, YearMonth) -> Unit = { _, _ -> }) {
     val vm = containerViewModel { InsightsViewModel(it) }
     val s by vm.state.collectAsStateWithLifecycle()
     Scaffold(
@@ -156,9 +161,22 @@ fun InsightsScreen() {
             item {
                 Section("By category") {
                     if (s.byCategory.isEmpty()) Text("No spending this month yet.")
-                    val max = s.byCategory.firstOrNull()?.second ?: BigDecimal.ONE
-                    s.byCategory.forEach { (cat, amt) ->
-                        BarRow({ Text(cat.emoji, fontSize = 20.sp) }, cat.label, money(amt, s.main), fraction(amt, max))
+                    else Text(
+                        "Tap a category to see what you spent on, most first.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val max = s.byCategory.firstOrNull()?.total ?: BigDecimal.ONE
+                    s.byCategory.forEach { c ->
+                        val pct = if (s.spent.signum() == 0) 0 else (c.total.toDouble() * 100 / s.spent.toDouble()).roundToInt()
+                        Box(Modifier.clip(MaterialTheme.shapes.medium).clickable { onOpenCategory(c.category, s.month) }.padding(vertical = 4.dp)) {
+                            BarRow(
+                                { Text(c.category.emoji, fontSize = 20.sp) },
+                                "${c.category.label} · $pct% · ${c.count}×",
+                                money(c.total, s.main),
+                                fraction(c.total, max),
+                                chevron = true,
+                            )
+                        }
                     }
                 }
             }
@@ -196,7 +214,7 @@ private fun Section(title: String, content: @Composable () -> Unit) = PaperCard(
 }
 
 @Composable
-private fun BarRow(leading: @Composable () -> Unit, label: String, value: String, fraction: Float) {
+private fun BarRow(leading: @Composable () -> Unit, label: String, value: String, fraction: Float, chevron: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(36.dp)) { leading() }
         Column(Modifier.weight(1f)) {
@@ -213,6 +231,12 @@ private fun BarRow(leading: @Composable () -> Unit, label: String, value: String
                         .background(MaterialTheme.colorScheme.primary),
                 )
             }
+        }
+        if (chevron) {
+            Icon(
+                Icons.Filled.ChevronRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp),
+            )
         }
     }
 }
