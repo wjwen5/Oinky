@@ -56,6 +56,62 @@ class Settings(context: Context) {
         _diaryReminder.value = enabled
     }
 
+    // ---- Backups --------------------------------------------------------------------------
+
+    private val _autoBackupFolder = MutableStateFlow(prefs.getString(KEY_BACKUP_FOLDER, null))
+
+    /** Folder (a persisted SAF tree URI) that weekly automatic backups go to; null = off. */
+    val autoBackupFolder: StateFlow<String?> = _autoBackupFolder.asStateFlow()
+
+    fun setAutoBackupFolder(uri: String?) {
+        prefs.edit().putString(KEY_BACKUP_FOLDER, uri).apply()
+        _autoBackupFolder.value = uri
+    }
+
+    private val _lastBackupAt = MutableStateFlow(prefs.getLong(KEY_LAST_BACKUP, 0L).takeIf { it > 0 })
+
+    /** When the last successful backup (manual or automatic) finished, epoch millis. */
+    val lastBackupAt: StateFlow<Long?> = _lastBackupAt.asStateFlow()
+
+    fun markBackedUp(at: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_BACKUP, at).apply()
+        _lastBackupAt.value = at
+    }
+
+    private val _backupError = MutableStateFlow(prefs.getString(KEY_BACKUP_ERROR, null))
+
+    /** Why the last automatic backup failed, or null. */
+    val backupError: StateFlow<String?> = _backupError.asStateFlow()
+
+    fun setBackupError(message: String?) {
+        prefs.edit().putString(KEY_BACKUP_ERROR, message).apply()
+        _backupError.value = message
+    }
+
+    /** The user's choices that belong in a backup (not device-specific state like the backup folder). */
+    fun snapshot(): Map<String, String> = buildMap {
+        put(KEY_MAIN, mainCurrency.value)
+        put(KEY_DIARY_REMINDER, diaryReminder.value.toString())
+        put("wallpaper_colors", wallpaperColors.value.toString())
+        moodFaces.value.forEach { put("mood_face_${it.score}", it.encode()) }
+    }
+
+    /**
+     * Writes restored settings synchronously; the app restarts right after a restore, so the
+     * in-memory flows don't need updating. [rewritePath] fixes sticker paths in mood faces.
+     */
+    fun restore(values: Map<String, String>, rewritePath: (String?) -> String?) {
+        val e = prefs.edit()
+        values[KEY_MAIN]?.let { e.putString(KEY_MAIN, it) }
+        values[KEY_DIARY_REMINDER]?.let { e.putBoolean(KEY_DIARY_REMINDER, it.toBoolean()) }
+        values["wallpaper_colors"]?.let { e.putBoolean("wallpaper_colors", it.toBoolean()) }
+        Mood.entries.forEach { m ->
+            val face = MoodFace.decode(m.score, values["mood_face_${m.score}"]) ?: return@forEach
+            e.putString("mood_face_${m.score}", face.copy(stickerPath = rewritePath(face.stickerPath)).encode())
+        }
+        e.commit()
+    }
+
     /** Used to notify about missed payments at most once per day. */
     var lastMissedNotifiedDay: Long
         get() = prefs.getLong(KEY_MISSED_DAY, -1)
@@ -70,5 +126,8 @@ class Settings(context: Context) {
         const val KEY_DIARY_REMINDER = "diary_reminder"
         const val KEY_MISSED_DAY = "missed_notified_day"
         const val KEY_DIARY_DAY = "diary_nudge_day"
+        const val KEY_BACKUP_FOLDER = "auto_backup_folder"
+        const val KEY_LAST_BACKUP = "last_backup_at"
+        const val KEY_BACKUP_ERROR = "auto_backup_error"
     }
 }

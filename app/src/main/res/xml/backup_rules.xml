@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: Google cloud backup (25 MB per app). Photos and receipts are left out
+     so the backup never exceeds the limit (Oinky's own backup .zip includes them). -->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="settings.xml" />
+    <include domain="file" path="stickers/" />
+</full-backup-content>

@@ -65,6 +65,16 @@ Extras already built in:
 - **Mood × money insights.** Shows your average daily spending for each mood, with a headline such as "You spend 2.3× more on low-mood days". It also shows spending by category and by original currency.
 - **Evening nudge.** After 8pm, if today's diary is still empty, you get a reminder.
 
+### Backup & export (Settings → Backup & export)
+
+| | |
+|---|---|
+| **Back up now** | Saves one `.zip` with everything: entries, diary, trips, stickers, photos, receipts and settings. In the save dialog, pick **Google Drive** (or email it to yourself) so a copy survives losing your phone. |
+| **Restore…** | Shows what's in the backup (date and counts) and asks before replacing anything. Your current data is saved to `before-restore.zip` first, then Oinky restarts. Works on a new phone too: image paths are fixed automatically. Backups from older app versions are upgraded when opened. |
+| **Weekly automatic backup** | Pick a folder once. Oinky writes `oinky-backup-YYYY-MM-DD-HHmm.zip` there every week and keeps the newest 5. Settings shows when the last backup was, and warns you if a backup failed or it's been over 30 days. |
+| **Export CSV** | Your spending as a spreadsheet: date, type, category, note, merchant, amount, currency, the main-currency amount, trip. Every backup `.zip` also contains `export/transactions.csv` and `export/diary.csv`. |
+| **Google backup** | Android's own Google backup includes the database, settings and stickers (photos are left out to stay under Google's 25 MB per-app limit). Phone-to-phone transfer copies everything. |
+
 ### Quick-entry grammar
 
 ```

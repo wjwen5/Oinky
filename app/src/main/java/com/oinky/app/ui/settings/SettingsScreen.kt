@@ -3,6 +3,17 @@
 package com.oinky.app.ui.settings
 
 import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import com.oinky.app.data.BackupInfo
+import com.oinky.app.restartApp
+import com.oinky.core.BackupFiles
+import java.time.LocalDate
+import java.time.LocalDateTime
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -151,6 +162,7 @@ fun SettingsScreen() {
                     Switch(reminder, vm::setDiaryReminder)
                 }
             }
+            BackupCard()
             MoodFacesCard()
             AppearanceCard()
             WidgetCard()
@@ -291,3 +303,130 @@ private fun AppearanceCard() {
         }
     }
 }
+
+/**
+ * Backup & restore: a full .zip you can save anywhere (Downloads, Google Drive…), weekly
+ * automatic backups to a folder, a spreadsheet export, and restore with a confirmation step.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackupCard() {
+    val c = appContainer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lastBackup by c.settings.lastBackupAt.collectAsState()
+    val folder by c.settings.autoBackupFolder.collectAsState()
+    val autoError by c.settings.backupError.collectAsState()
+    var busy by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<Pair<Uri, BackupInfo>?>(null) }
+
+    fun launchTask(label: String, block: suspend () -> String) {
+        busy = label
+        message = null
+        scope.launch {
+            message = try { block() } catch (e: Exception) { "⚠️ ${e.message ?: "Something went wrong"}" }
+            busy = null
+        }
+    }
+
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) launchTask("Backing up…") { c.backups.backupTo(uri); "Backup saved ✓" }
+    }
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) launchTask("Exporting…") { c.backups.exportCsv(uri); "Spending exported ✓" }
+    }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) launchTask("Reading backup…") { pendingRestore = uri to c.backups.inspect(uri); "" }
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // Keep access across restarts so the weekly worker can write here.
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            c.settings.setAutoBackupFolder(uri.toString())
+            c.settings.setBackupError(null)
+            launchTask("Backing up…") { "First automatic backup saved: ${c.backups.autoBackup()}" }
+        }
+    }
+
+    val stale = lastBackup == null || System.currentTimeMillis() - lastBackup!! > 30L * 24 * 3600 * 1000
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Backup & export", style = MaterialTheme.typography.titleLarge)
+            Text(
+                lastBackup?.let { "Last backup ${DateUtils.getRelativeTimeSpanString(it)}" }
+                    ?: "No backup yet. Your diary only lives on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (stale) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { saveBackup.launch(BackupFiles.name(LocalDateTime.now())) }, enabled = busy == null) { Text("Back up now") }
+                FilledTonalButton(onClick = { pickBackup.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = busy == null) {
+                    Text("Restore…")
+                }
+                FilledTonalButton(onClick = { saveCsv.launch("oinky-spending-${LocalDate.now()}.csv") }, enabled = busy == null) {
+                    Text("Export CSV")
+                }
+            }
+            Text(
+                "Tip: in the save dialog, choose Google Drive (or email it to yourself) so a copy survives even if you lose your phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Weekly automatic backup", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        folder?.let { "To ${folderName(it)} · keeps the last 5" } ?: "Saves a backup to a folder you choose every week",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = folder != null,
+                    onCheckedChange = { on -> if (on) pickFolder.launch(null) else c.settings.setAutoBackupFolder(null) },
+                    enabled = busy == null,
+                )
+            }
+            if (folder != null) {
+                TextButton(onClick = { pickFolder.launch(null) }, enabled = busy == null) { Text("Change folder") }
+            }
+            autoError?.let {
+                Text("⚠️ Last automatic backup failed: $it. Try choosing the folder again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            busy?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            message?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+
+    pendingRestore?.let { (uri, info) ->
+        val made = info.createdAt?.let { DateUtils.getRelativeTimeSpanString(it.toEpochMilli()) } ?: "an unknown date"
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "Backup from $made: ${info.entries} money entries, ${info.days} diary days, ${info.files} photos & stickers.\n\n" +
+                        "Everything on this phone will be replaced by it. Your current data is saved first " +
+                        "(files/backups/before-restore.zip inside the app), and Oinky will restart.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    launchTask("Restoring…") {
+                        c.backups.restore(uri)
+                        restartApp(context)
+                        ""
+                    }
+                }) { Text("Replace & restart", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** A readable name for a chosen folder, e.g. "Documents/Oinky", from its tree URI. */
+private fun folderName(uri: String): String = runCatching {
+    DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifBlank { "the chosen folder" }
+}.getOrDefault("the chosen folder")

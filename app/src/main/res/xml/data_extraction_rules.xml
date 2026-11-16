@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Cloud backup: database, settings and stickers (photos excluded to stay under
+     Google's 25 MB limit). Device-to-device transfer has no limit, so everything is copied. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="settings.xml" />
+        <include domain="file" path="stickers/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="settings.xml" />
+        <include domain="file" path="." />
+        <exclude domain="file" path="backups/" />
+        <exclude domain="file" path="last_crash.txt" />
+    </device-transfer>
+</data-extraction-rules>

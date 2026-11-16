@@ -32,6 +32,9 @@ class Converters {
 
 @Dao
 interface DayDao {
+    @Query("SELECT * FROM day_entries ORDER BY epochDay")
+    suspend fun all(): List<DayEntry>
+
     @Query("SELECT * FROM day_entries WHERE epochDay BETWEEN :from AND :to")
     fun observeRange(from: Long, to: Long): Flow<List<DayEntry>>
 
@@ -228,7 +231,7 @@ interface CategoryRuleDao {
         RateEntity::class, CategoryRule::class, TripEntity::class, TripPlaceEntity::class,
         StickerEntity::class, DayStickerEntity::class,
     ],
-    version = 2,
+    version = AppDatabase.VERSION,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -243,8 +246,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun stickers(): StickerDao
 
     companion object {
+        /** Bump with a Migration whenever an entity changes; backups record it too. */
+        const val VERSION = 2
+        const val FILE_NAME = "oinky.db"
+
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "oinky.db")
+            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME)
                 .addMigrations(MIGRATION_1_2)
                 .build()
     }

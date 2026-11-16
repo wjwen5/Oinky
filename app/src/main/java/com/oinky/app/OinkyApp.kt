@@ -3,12 +3,14 @@ package com.oinky.app
 import android.app.Application
 import android.content.Context
 import com.oinky.app.data.AppDatabase
+import com.oinky.app.data.BackupManager
 import com.oinky.app.data.LedgerRepository
 import com.oinky.app.data.Settings
 import com.oinky.app.data.StickerRepository
 import com.oinky.app.data.TripRepository
 import com.oinky.app.ocr.ReceiptScanner
 import com.oinky.app.rates.ExchangeRateRepository
+import com.oinky.app.work.BackupWorker
 import com.oinky.app.work.DailyWorker
 import com.oinky.app.work.Notifications
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,7 @@ class AppContainer(context: Context) {
     val trips = TripRepository(context, db, ledger)
     val stickers = StickerRepository(context, db, settings)
     val scanner = ReceiptScanner(context)
+    val backups = BackupManager(context, db, settings)
 }
 
 class OinkyApp : Application() {
@@ -38,5 +41,6 @@ class OinkyApp : Application() {
         container = AppContainer(this)
         Notifications.createChannels(this)
         DailyWorker.schedule(this)
+        BackupWorker.schedule(this)
     }
 }
