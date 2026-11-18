@@ -212,7 +212,7 @@ class BackupManager(
     )
 
     /** ZipFile needs random access, so copy the picked document to the cache first. */
-    private fun <T> withLocalCopy(uri: Uri, block: (ZipFile) -> T): T {
+    private inline fun <T> withLocalCopy(uri: Uri, block: (ZipFile) -> T): T {
         val tmp = File(context.cacheDir, "restore-${System.nanoTime()}.zip")
         try {
             context.contentResolver.openInputStream(uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
