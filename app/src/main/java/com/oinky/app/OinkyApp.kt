@@ -23,7 +23,7 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = AppDatabase.build(context)
     val settings = Settings(context)
-    val rates = ExchangeRateRepository(db.rates())
+    val rates = ExchangeRateRepository(db.rates(), settings.customCurrencies)
     val ledger = LedgerRepository(context, db, rates, settings)
     val trips = TripRepository(context, db, ledger)
     val stickers = StickerRepository(context, db, settings)

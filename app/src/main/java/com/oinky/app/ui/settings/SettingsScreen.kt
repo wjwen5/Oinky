@@ -3,6 +3,16 @@
 package com.oinky.app.ui.settings
 
 import android.appwidget.AppWidgetManager
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import com.oinky.app.ui.components.CurrencyPickerSheet
+import com.oinky.app.ui.components.CustomCurrencyDialog
+import com.oinky.core.CustomCurrency
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -106,7 +116,6 @@ fun SettingsScreen() {
     val table by vm.table.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<String?>(null) }
-    var custom by remember { mutableStateOf("") }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
         Column(
@@ -121,17 +130,9 @@ fun SettingsScreen() {
                             "so you can switch any time.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CurrencyPicker(main, { if (it != main) confirm = it })
-                        OutlinedTextField(
-                            custom, { custom = it.uppercase().filter(Char::isLetter).take(3) },
-                            label = { Text("Other ISO code") }, singleLine = true, modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            enabled = custom.length == 3 && custom != main && (table?.has(custom) ?: true),
-                            onClick = { confirm = custom },
-                        ) { Text("Use") }
-                    }
+                    // The picker searches every currency, so no separate "other code" field is needed.
+                    CurrencyPicker(main, { if (it != main) confirm = it })
+                    MyCurrenciesSection()
                 }
             }
             Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
@@ -175,7 +176,7 @@ fun SettingsScreen() {
             onDismissRequest = { confirm = null },
             title = { Text("Switch to $code?") },
             text = { Text("All entries will be re-converted to $code using the latest rates.") },
-            confirmButton = { TextButton(onClick = { vm.changeMain(code); confirm = null; custom = "" }) { Text("Switch") } },
+            confirmButton = { TextButton(onClick = { vm.changeMain(code); confirm = null }) { Text("Switch") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
@@ -430,3 +431,75 @@ private fun BackupCard() {
 private fun folderName(uri: String): String = runCatching {
     DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifBlank { "the chosen folder" }
 }.getOrDefault("the chosen folder")
+
+/** Starred currencies (shown first everywhere, typeable in lowercase) and the user's own currencies. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MyCurrenciesSection() {
+    val c = appContainer()
+    val mine by c.settings.myCurrencies.collectAsState()
+    val custom by c.settings.customCurrencies.collectAsState()
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CustomCurrency?>(null) }
+    var creating by remember { mutableStateOf(false) }
+
+    Text("My currencies", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        "Shown first in every currency list. In quick entry you can type their codes in lowercase, e.g. “50 aed”.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        mine.forEach { code ->
+            InputChip(
+                selected = false, onClick = {},
+                label = { Text("${Currencies.symbol(code) ?: ""} $code".trim()) },
+                trailingIcon = {
+                    Icon(Icons.Filled.Close, "Remove $code", Modifier.size(16.dp).clickable { c.settings.toggleMyCurrency(code) })
+                },
+            )
+        }
+        AssistChip(onClick = { adding = true }, label = { Text("Add") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)) })
+    }
+
+    Text("Your own currencies", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Text(
+        "For anything the rate service doesn't cover, such as airline miles or loyalty points. Set what one unit is worth and Oinky converts it like any other currency.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    custom.forEach { cur ->
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = cur }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("${cur.symbol?.let { "$it " } ?: ""}${cur.code} · ${cur.name}", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    cur.rate?.let { "1 ${cur.code} = ${it.toPlainString()} ${cur.rateRef}" } ?: "No rate set: entries aren't converted",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (cur.rate == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("Edit", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    TextButton(onClick = { creating = true }) { Text("+ Add your own currency") }
+
+    if (adding) {
+        CurrencyPickerSheet(
+            selected = null, suggested = emptyList(), title = "Add to my currencies",
+            onDismiss = { adding = false },
+            onSelect = { code -> if (code !in mine) c.settings.toggleMyCurrency(code); adding = false },
+        )
+    }
+    if (creating) {
+        CustomCurrencyDialog(initial = null, onDismiss = { creating = false }, onSaved = { creating = false })
+    }
+    editing?.let { cur ->
+        CustomCurrencyDialog(
+            initial = cur,
+            onDismiss = { editing = null },
+            onSaved = { editing = null },
+            onDelete = { c.settings.deleteCustomCurrency(cur.code); editing = null },
+        )
+    }
+}

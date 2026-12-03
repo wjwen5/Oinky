@@ -37,11 +37,17 @@ class QuickEntryParser(
     private val defaultCurrency: String,
     private val classifier: CategoryClassifier = CategoryClassifier(),
     private val today: () -> LocalDate = { LocalDate.now() },
+    /** User aliases and codes (lowercase -> code): custom currencies, "My currencies". */
+    private val extraAliases: Map<String, String> = emptyMap(),
 ) {
 
     private val dollarDefault = if (defaultCurrency in DOLLAR_CURRENCIES) defaultCurrency else "USD"
 
+    // Every alias, plus every known code (codes only count in capitals; see Currencies.resolve).
     private val currencyPattern: String = Currencies.aliases.keys
+        .plus(extraAliases.keys)
+        .plus(Currencies.allCodes.map { it.lowercase() })
+        .plus(Currencies.custom.keys.map { it.lowercase() })
         .plus("$")
         .sortedByDescending { it.length }
         .joinToString("|") { Regex.escape(it) }
@@ -76,18 +82,25 @@ class QuickEntryParser(
         if (kilo) amount = amount.multiply(BigDecimal(1000))
         if (amount.signum() == 0) return null
 
-        val curToken = prefixCur.ifEmpty { suffixCur }
-        val resolved = if (curToken.isNotEmpty()) Currencies.resolve(curToken, dollarDefault) else null
+        val prefixCode = prefixCur.takeIf { it.isNotEmpty() }?.let(::resolve)
+        val suffixCode = suffixCur.takeIf { it.isNotEmpty() }?.let(::resolve)
+        val resolved = prefixCode ?: suffixCode
 
-        var rest = text.removeRange(match.range).replace(Regex("\\s+"), " ").trim()
+        // A word next to the number that isn't a currency after all ("pen 3", "12 all you can eat")
+        // goes back into the note.
+        val keptBefore = if (prefixCur.isNotEmpty() && prefixCode == null) prefixCur else ""
+        val keptAfter = if (suffixCur.isNotEmpty() && suffixCode == null) suffixCur else ""
+        var rest = (text.substring(0, match.range.first) + " " + keptBefore + " " + keptAfter + " " + text.substring(match.range.last + 1))
+            .replace(Regex("\\s+"), " ").trim()
 
         // A currency word may be separated from the number by the note ("135 on dinner in ringgit").
         var currency = resolved
         if (currency == null) {
-            val loose = Regex("(?i)(?:\\bin\\s+)?(?<![\\p{L}])($currencyPattern)(?![\\p{L}])").find(rest)
+            val loose = Regex("(?i)(?:\\bin\\s+)?(?<![\\p{L}])($currencyPattern)(?![\\p{L}])").findAll(rest)
+                .firstOrNull { resolve(it.groupValues[1]) != null }
             if (loose != null) {
-                currency = Currencies.resolve(loose.groupValues[1], dollarDefault)
-                if (currency != null) rest = rest.removeRange(loose.range).trim()
+                currency = resolve(loose.groupValues[1])
+                rest = rest.removeRange(loose.range).replace(Regex("\\s+"), " ").trim()
             }
         }
 
@@ -130,11 +143,14 @@ class QuickEntryParser(
         )
     }
 
-    /** Prefer an amount that carries a currency; otherwise the first standalone number. */
+    private fun resolve(token: String) = Currencies.resolve(token, dollarDefault, extraAliases)
+
+    /** Prefer an amount that carries a real currency; otherwise the first standalone number. */
     private fun pickAmount(text: String): MatchResult? {
         val all = amountRegex.findAll(text).toList()
-        return all.firstOrNull { it.groupValues[2].isNotEmpty() || it.groupValues[6].isNotEmpty() }
-            ?: all.firstOrNull()
+        return all.firstOrNull { m ->
+            listOf(m.groupValues[2], m.groupValues[6]).any { it.isNotEmpty() && resolve(it) != null }
+        } ?: all.firstOrNull()
     }
 
     private fun extractDate(text: String): Pair<LocalDate, String> {

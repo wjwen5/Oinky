@@ -75,6 +75,14 @@ Extras already built in:
 | **Export CSV** | Your spending as a spreadsheet: date, type, category, note, merchant, amount, currency, the main-currency amount, trip. Every backup `.zip` also contains `export/transactions.csv` and `export/diary.csv`. |
 | **Google backup** | Android's own Google backup includes the database, settings and stickers (photos are left out to stay under Google's 25 MB per-app limit). Phone-to-phone transfer copies everything. |
 
+### Currencies
+
+- **Every world currency.** The picker searches about 160 currencies by code (`thb`), name (`baht`), country (`thailand`) or symbol (`฿`).
+- **My currencies.** Tap ☆ on any currency (or use Settings → My currencies) to list it first everywhere. Starred codes also work in lowercase in quick entry (`50 aed taxi`).
+- **Your own currencies.** Settings → Your own currencies, or "Add your own currency…" at the bottom of any picker. Give it a code (3–6 letters, e.g. `MILES`), a name, an optional symbol and a value (`1 MILES = 0.015 SGD`), plus optional quick-entry words (`miles`). Oinky then converts it like any other currency. Changing the value re-converts past entries.
+- **Quick entry** understands more names and symbols: lira/₺, dirham, riyal, rand, zloty/zł, forint, baht, kyat, taka/৳, naira/₦ and more. Any currency code works when typed in **capitals** (`3 PEN`). In lowercase, codes that are also English words (`pen`, `top`, `all`) stay part of your note.
+- Currencies without a live rate are marked in the picker, so you know when entries won't be converted.
+
 ### Quick-entry grammar
 
 ```

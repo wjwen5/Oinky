@@ -103,7 +103,10 @@ class LedgerRepository(
     /** On a trip day, amounts without a currency default to the trip's local currency. */
     suspend fun quickParser(pageDate: LocalDate): QuickEntryParser {
         val trip = db.trips().covering(pageDate.toEpochDay())
-        return QuickEntryParser(trip?.localCurrency ?: settings.mainCurrency.value, classifier(), today = { pageDate })
+        return QuickEntryParser(
+            trip?.localCurrency ?: settings.mainCurrency.value, classifier(), today = { pageDate },
+            extraAliases = settings.quickEntryAliases(),
+        )
     }
 
     suspend fun saveTxn(draft: TxnDraft): Long {
@@ -171,6 +174,18 @@ class LedgerRepository(
         if (suggested == draft.category) return
         val phrase = (draft.merchant?.takeIf { it.isNotBlank() } ?: draft.note).lowercase().trim()
         if (phrase.length in 2..40) db.categoryRules().upsert(CategoryRule(phrase, draft.category))
+    }
+
+    /** Re-converts every entry in [code] with today's table, e.g. after a custom currency's rate changed. */
+    suspend fun reconvertCurrency(code: String) {
+        val base = settings.mainCurrency.value
+        val table = rates.table()
+        val updated = db.txns().all().filter { it.currency == code }.map { t ->
+            val r = table?.rate(t.currency, base)
+            if (r == null) t.copy(baseCurrency = base, converted = false)
+            else t.copy(baseAmountMinor = t.amount.multiply(r).toMinor(), baseCurrency = base, rate = r.toDouble(), converted = true)
+        }
+        if (updated.isNotEmpty()) db.txns().updateAll(updated)
     }
 
     /** Converts entries recorded while offline. */

@@ -2,6 +2,8 @@ package com.oinky.app.data
 
 import android.content.Context
 import com.oinky.app.widget.WidgetRefresher
+import com.oinky.core.Currencies
+import com.oinky.core.CustomCurrency
 import com.oinky.core.Mood
 import com.oinky.core.MoodFace
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +58,50 @@ class Settings(context: Context) {
         _diaryReminder.value = enabled
     }
 
+    // ---- Currencies -----------------------------------------------------------------------
+
+    private val _myCurrencies = MutableStateFlow(
+        prefs.getString(KEY_MY_CURRENCIES, null)?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
+    )
+
+    /** Currencies the user starred: listed first in every picker, and typeable in lowercase. */
+    val myCurrencies: StateFlow<List<String>> = _myCurrencies.asStateFlow()
+
+    fun toggleMyCurrency(code: String) {
+        val now = _myCurrencies.value
+        val next = if (code in now) now - code else now + code
+        prefs.edit().putString(KEY_MY_CURRENCIES, next.joinToString(",")).apply()
+        _myCurrencies.value = next
+    }
+
+    private val _customCurrencies = MutableStateFlow(loadCustom())
+
+    /** Currencies the user defined (with an optional manual rate). */
+    val customCurrencies: StateFlow<List<CustomCurrency>> = _customCurrencies.asStateFlow()
+
+    private fun loadCustom(): List<CustomCurrency> =
+        prefs.getString(KEY_CUSTOM_CURRENCIES, null).orEmpty().lines().mapNotNull { CustomCurrency.decode(it) }
+            .also { list -> Currencies.custom = list.associateBy { it.code } }
+
+    fun saveCustomCurrency(c: CustomCurrency) = writeCustom(_customCurrencies.value.filter { it.code != c.code } + c)
+
+    fun deleteCustomCurrency(code: String) = writeCustom(_customCurrencies.value.filter { it.code != code })
+
+    private fun writeCustom(list: List<CustomCurrency>) {
+        prefs.edit().putString(KEY_CUSTOM_CURRENCIES, list.joinToString("\n") { it.encode() }).apply()
+        Currencies.custom = list.associateBy { it.code }
+        _customCurrencies.value = list
+    }
+
+    /** Extra words quick entry reads as currencies: starred codes in lowercase, custom codes and their words. */
+    fun quickEntryAliases(): Map<String, String> = buildMap {
+        myCurrencies.value.forEach { put(it.lowercase(), it) }
+        customCurrencies.value.forEach { c ->
+            put(c.code.lowercase(), c.code)
+            c.aliases.forEach { put(it, c.code) }
+        }
+    }
+
     // ---- Backups --------------------------------------------------------------------------
 
     private val _autoBackupFolder = MutableStateFlow(prefs.getString(KEY_BACKUP_FOLDER, null))
@@ -94,6 +140,8 @@ class Settings(context: Context) {
         put(KEY_DIARY_REMINDER, diaryReminder.value.toString())
         put("wallpaper_colors", wallpaperColors.value.toString())
         moodFaces.value.forEach { put("mood_face_${it.score}", it.encode()) }
+        put(KEY_MY_CURRENCIES, myCurrencies.value.joinToString(","))
+        put(KEY_CUSTOM_CURRENCIES, customCurrencies.value.joinToString("\n") { it.encode() })
     }
 
     /**
@@ -105,6 +153,8 @@ class Settings(context: Context) {
         values[KEY_MAIN]?.let { e.putString(KEY_MAIN, it) }
         values[KEY_DIARY_REMINDER]?.let { e.putBoolean(KEY_DIARY_REMINDER, it.toBoolean()) }
         values["wallpaper_colors"]?.let { e.putBoolean("wallpaper_colors", it.toBoolean()) }
+        values[KEY_MY_CURRENCIES]?.let { e.putString(KEY_MY_CURRENCIES, it) }
+        values[KEY_CUSTOM_CURRENCIES]?.let { e.putString(KEY_CUSTOM_CURRENCIES, it) }
         Mood.entries.forEach { m ->
             val face = MoodFace.decode(m.score, values["mood_face_${m.score}"]) ?: return@forEach
             e.putString("mood_face_${m.score}", face.copy(stickerPath = rewritePath(face.stickerPath)).encode())
@@ -129,5 +179,7 @@ class Settings(context: Context) {
         const val KEY_BACKUP_FOLDER = "auto_backup_folder"
         const val KEY_LAST_BACKUP = "last_backup_at"
         const val KEY_BACKUP_ERROR = "auto_backup_error"
+        const val KEY_MY_CURRENCIES = "my_currencies"
+        const val KEY_CUSTOM_CURRENCIES = "custom_currencies"
     }
 }

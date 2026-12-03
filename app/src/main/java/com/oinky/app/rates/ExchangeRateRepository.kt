@@ -2,9 +2,12 @@ package com.oinky.app.rates
 
 import com.oinky.app.data.RateDao
 import com.oinky.app.data.RateEntity
+import com.oinky.core.CustomCurrency
 import com.oinky.core.RateTable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -24,18 +27,22 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * All rates are cached against USD; cross rates (MYR -> SGD) are derived by [RateTable].
  */
-class ExchangeRateRepository(private val dao: RateDao) {
+class ExchangeRateRepository(
+    private val dao: RateDao,
+    /** User-defined currencies; those with a manual rate are layered on top of the live table. */
+    private val manual: StateFlow<List<CustomCurrency>>,
+) {
 
     private val historicalCache = ConcurrentHashMap<String, BigDecimal>()
 
     suspend fun table(): RateTable? {
         val rows = dao.all()
         if (rows.isEmpty()) return null
-        return RateTable(rows.first().base, rows.associate { it.code to it.perBase })
+        return RateTable(rows.first().base, rows.associate { it.code to it.perBase }).withManual(manual.value)
     }
 
-    fun observeTable(): Flow<RateTable?> = dao.observeAll().map { rows ->
-        if (rows.isEmpty()) null else RateTable(rows.first().base, rows.associate { it.code to it.perBase })
+    fun observeTable(): Flow<RateTable?> = combine(dao.observeAll(), manual) { rows, custom ->
+        if (rows.isEmpty()) null else RateTable(rows.first().base, rows.associate { it.code to it.perBase }).withManual(custom)
     }
 
     fun observeLastUpdated(): Flow<Pair<Long, String>?> = dao.observeAll().map { rows ->

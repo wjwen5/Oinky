@@ -49,23 +49,3 @@ fun compact(amount: BigDecimal): String {
         else -> "%.0f".format(v).let { if (v > 0 && it == "0") "<1" else it }
     }
 }
-
-@Composable
-fun CurrencyPicker(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, extra: List<String> = emptyList()) {
-    var open by remember { mutableStateOf(false) }
-    val options = (listOf(selected) + extra + Currencies.common).distinct()
-    Box(modifier) {
-        OutlinedButton(onClick = { open = true }) {
-            Text(selected)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose currency")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { code ->
-                DropdownMenuItem(
-                    text = { Text("$code  ${Currencies.symbols[code].orEmpty()}") },
-                    onClick = { onSelect(code); open = false },
-                )
-            }
-        }
-    }
-}
