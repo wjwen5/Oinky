@@ -11,6 +11,8 @@ captures/
 # Release signing keys and their passwords
 *.jks
 *.keystore
+# ...except the shared debug key (test builds only; see app/build.gradle.kts)
+!app/debug.keystore
 *.p12
 *.pem
 keystore.properties

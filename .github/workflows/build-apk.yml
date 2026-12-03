@@ -1,0 +1,71 @@
+# Builds the app on every push to main and publishes the APK so it can be installed on a phone:
+#   - "Releases" → "Oinky (latest build)" always has the newest app-debug.apk
+#   - each run also keeps the APK as an artifact for 30 days
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write # to update the "latest" release
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test core logic
+        run: ./gradlew :core:test --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/oinky-${GITHUB_SHA::7}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk out/oinky-latest.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oinky-apk
+          path: out/*.apk
+          retention-days: 30
+
+      - name: Move the "latest" tag to this commit
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          git tag -f latest
+          git push -f origin latest
+
+      - name: Publish "Oinky (latest build)" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Oinky (latest build)
+          prerelease: true
+          files: out/oinky-latest.apk
+          body: |
+            Latest test build from commit ${{ github.sha }}.
+
+            **Install on your phone:** open this page on the phone → tap **oinky-latest.apk** →
+            open it → allow "Install unknown apps" for your browser if asked → Install.
+
+            Before replacing a version installed from somewhere else (e.g. an older Android Studio
+            build), make a backup in Settings → Backup & export: Android may ask you to uninstall
+            it first if it was signed with a different key.

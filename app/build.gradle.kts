@@ -17,6 +17,17 @@ android {
         versionName = "0.2.0"
     }
 
+    // One shared debug key (committed on purpose; it's for test builds only, never for the
+    // Play Store). Android Studio and the GitHub build then sign identically, so a new APK
+    // installs over the old one and keeps your data.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
