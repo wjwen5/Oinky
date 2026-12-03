@@ -131,3 +131,52 @@ object TripMath {
         )
     }
 }
+
+/** Consecutive trip days that use the same currency, e.g. 1–4 Oct in JPY. */
+data class CurrencySpan(val from: LocalDate, val to: LocalDate, val currency: String) {
+    val days: Int get() = ChronoUnit.DAYS.between(from, to).toInt() + 1
+}
+
+/**
+ * Per-day currencies on a multi-country trip. Only days that differ from the trip's default
+ * currency are stored ("overrides"), so changing the default moves every other day with it.
+ */
+object TripCurrencies {
+
+    fun on(date: LocalDate, default: String, overrides: Map<LocalDate, String>): String = overrides[date] ?: default
+
+    /** Every trip day grouped into runs of the same currency, in date order. */
+    fun spans(trip: TripRange, default: String, overrides: Map<LocalDate, String>): List<CurrencySpan> {
+        val out = mutableListOf<CurrencySpan>()
+        var day = trip.start
+        while (!day.isAfter(trip.end)) {
+            val cur = on(day, default, overrides)
+            val last = out.lastOrNull()
+            if (last != null && last.currency == cur && last.to.plusDays(1) == day) {
+                out[out.lastIndex] = last.copy(to = day)
+            } else {
+                out += CurrencySpan(day, day, cur)
+            }
+            day = day.plusDays(1)
+        }
+        return out
+    }
+
+    /** All currencies used on the trip, default first. */
+    fun used(trip: TripRange, default: String, overrides: Map<LocalDate, String>): List<String> =
+        (listOf(default) + spans(trip, default, overrides).map { it.currency }).distinct()
+
+    /** Sets one day's currency. */
+    fun set(overrides: Map<LocalDate, String>, date: LocalDate, currency: String, default: String, trip: TripRange) =
+        normalize(overrides + (date to currency), default, trip)
+
+    /** Uses [currency] from [from] to the end of the trip ("we crossed into Korea on day 5"). */
+    fun applyFrom(overrides: Map<LocalDate, String>, from: LocalDate, currency: String, default: String, trip: TripRange): Map<LocalDate, String> {
+        val rest = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(trip.end) }.associateWith { currency }
+        return normalize(overrides + rest, default, trip)
+    }
+
+    /** Drops days outside the trip and days that just repeat the default. */
+    fun normalize(overrides: Map<LocalDate, String>, default: String, trip: TripRange): Map<LocalDate, String> =
+        overrides.filter { (d, c) -> d in trip && c != default }
+}

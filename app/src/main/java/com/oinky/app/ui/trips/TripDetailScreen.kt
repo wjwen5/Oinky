@@ -81,6 +81,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import com.oinky.app.data.TxnDraft
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import com.oinky.app.ui.components.CurrencyPicker
+import com.oinky.core.Currencies
+import com.oinky.core.TripCurrencies
 import com.oinky.app.ui.components.AmountText
 import com.oinky.app.ui.components.TransactionEditorDialog
 import com.oinky.core.Category
@@ -126,6 +132,8 @@ data class TripDetailState(
     val budgetInMain: java.math.BigDecimal? = null,
     val main: String = "SGD",
     val world: WorldMapData? = null,
+    /** Days whose currency differs from the trip's default. */
+    val dayCurrencies: Map<LocalDate, String> = emptyMap(),
     val loaded: Boolean = false,
 )
 
@@ -136,11 +144,13 @@ class TripDetailViewModel(private val c: AppContainer, private val tripId: Long)
         val from = trip.startEpochDay
         val to = trip.endEpochDay
         combine(
-            combine(c.trips.observePlaces(tripId), c.trips.observeTxns(tripId)) { p, t -> p to t },
+            combine(c.trips.observePlaces(tripId), c.trips.observeTxns(tripId), c.trips.observeDayCurrencies(tripId)) { p, t, dc ->
+                Triple(p, t, dc)
+            },
             combine(c.ledger.observeDays(from, to), c.ledger.observePhotos(from, to)) { d, ph -> d to ph },
             c.settings.mainCurrency,
             flow { emit(c.trips.world()) },
-        ) { (places, txns), (days, photos), main, world ->
+        ) { (places, txns, dayCurrencies), (days, photos), main, world ->
             val range = trip.range
             val budgetInMain = trip.budget?.let { b -> c.rates.table()?.convert(b, trip.budgetCurrency ?: main, main) }
             val stats = TripMath.stats(
@@ -158,7 +168,7 @@ class TripDetailViewModel(private val c: AppContainer, private val tripId: Long)
                 JournalDay(date, range.dayNumber(date) ?: 0, daysByDate[d], photosByDay[d].orEmpty(),
                     stats.byDay[date] ?: java.math.BigDecimal.ZERO)
             }
-            TripDetailState(trip, places, txns, journal, photos, stats, budgetInMain, main, world, loaded = true)
+            TripDetailState(trip, places, txns, journal, photos, stats, budgetInMain, main, world, dayCurrencies, loaded = true)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TripDetailState())
 
@@ -172,6 +182,16 @@ class TripDetailViewModel(private val c: AppContainer, private val tripId: Long)
         if (s.places.isEmpty() && trip.localCurrency == s.main) {
             Countries.currency(p.countryCode)?.let { cur -> c.trips.saveTrip(trip.copy(localCurrency = cur)) }
         }
+    }
+
+    /** Saves per-day currencies and, if changed, the trip's default currency. */
+    fun saveCurrencies(default: String, overrides: Map<LocalDate, String>) = viewModelScope.launch {
+        var trip = state.value.trip ?: return@launch
+        if (trip.localCurrency != default) {
+            trip = trip.copy(localCurrency = default)
+            c.trips.saveTrip(trip)
+        }
+        c.trips.setDayCurrencies(trip, overrides)
     }
 
     fun removePlace(p: TripPlaceEntity) = viewModelScope.launch { c.trips.deletePlace(p) }
@@ -200,6 +220,7 @@ fun TripDetailScreen(tripId: Long, onBack: () -> Unit, onOpenDay: (LocalDate) ->
     var editing by remember { mutableStateOf(false) }
     var addingPlace by remember { mutableStateOf(false) }
     var addingBooking by remember { mutableStateOf(false) }
+    var editingCurrencies by remember { mutableStateOf(false) }
     var linkingBookings by remember { mutableStateOf(false) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::setCover) }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
@@ -258,6 +279,7 @@ fun TripDetailScreen(tripId: Long, onBack: () -> Unit, onOpenDay: (LocalDate) ->
                 }
             }
             s.stats?.let { st -> item { MoneyCard(st, s.budgetInMain, s.main, trip) } }
+            item { CurrenciesCard(trip, s.dayCurrencies) { editingCurrencies = true } }
             item { SectionTitle("📔 Journal") }
             if (s.journal.isEmpty()) {
                 item { Hint("The journal fills in as the trip days arrive.") }
@@ -299,7 +321,7 @@ fun TripDetailScreen(tripId: Long, onBack: () -> Unit, onOpenDay: (LocalDate) ->
             items(ahead, key = { "b${it.id}" }) { t -> TripTxnRow(t, s.main) { onOpenDay(LocalDate.ofEpochDay(t.epochDay)) } }
             item { SectionTitle("💸 On the trip (${during.size})") }
             if (during.isEmpty()) {
-                item { Hint("Entries logged on trip days are added here automatically. On trip days, amounts default to ${trip.localCurrency}.") }
+                item { Hint("Entries logged on trip days are added here automatically. On each trip day, amounts default to that day's currency (see Currencies above).") }
             }
             items(during, key = { "t${it.id}" }) { t -> TripTxnRow(t, s.main) { onOpenDay(LocalDate.ofEpochDay(t.epochDay)) } }
             item { Spacer(Modifier.height(32.dp)) }
@@ -316,6 +338,15 @@ fun TripDetailScreen(tripId: Long, onBack: () -> Unit, onOpenDay: (LocalDate) ->
     }
     if (addingPlace) {
         AddPlaceDialog(search = vm::search, onDismiss = { addingPlace = false }, onPick = { vm.addPlace(it); addingPlace = false })
+    }
+    if (editingCurrencies && trip != null) {
+        DayCurrenciesDialog(
+            trip = trip,
+            overrides = s.dayCurrencies,
+            suggested = (listOf(trip.localCurrency, s.main) + s.places.mapNotNull { Countries.currency(it.countryCode) }).distinct(),
+            onDismiss = { editingCurrencies = false },
+            onSave = { default, overrides -> vm.saveCurrencies(default, overrides); editingCurrencies = false },
+        )
     }
     if (addingBooking && trip != null) {
         TransactionEditorDialog(
@@ -501,10 +532,7 @@ private fun MoneyCard(st: TripStats, budget: java.math.BigDecimal?, main: String
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (trip.localCurrency != main) {
-                Text("Quick entries on trip days default to ${trip.localCurrency}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+
         }
     }
 }
@@ -569,3 +597,103 @@ private fun SectionTitle(text: String) =
 private fun Hint(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
+
+/** Which currency each part of the trip uses, e.g. "1–4 Oct · ¥ JPY", "5–7 Oct · ₩ KRW". */
+@Composable
+private fun CurrenciesCard(trip: TripEntity, overrides: Map<LocalDate, String>, onEdit: () -> Unit) {
+    val spans = TripCurrencies.spans(trip.range, trip.localCurrency, overrides)
+    val fmt = DateTimeFormatter.ofPattern("d MMM")
+    com.oinky.app.ui.components.PaperCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), onClick = onEdit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("💱 Currencies", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (spans.size <= 1) "${Currencies.name(trip.localCurrency)} every day. Tap to set different currencies for some days."
+                    else "Quick entries and receipts on each day use that day's currency.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("Edit", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+        if (spans.size > 1) {
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                spans.forEach { sp ->
+                    Row {
+                        Text(
+                            if (sp.from == sp.to) sp.from.format(fmt) else "${sp.from.format(fmt)} – ${sp.to.format(fmt)}",
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${Currencies.symbol(sp.currency)?.let { "$it " } ?: ""}${sp.currency}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Set the trip's default currency and override it for particular days. "Rest of trip" copies a
+ * day's currency to every later day, for when you cross a border.
+ */
+@Composable
+private fun DayCurrenciesDialog(
+    trip: TripEntity,
+    overrides: Map<LocalDate, String>,
+    suggested: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String, Map<LocalDate, String>) -> Unit,
+) {
+    var default by remember { mutableStateOf(trip.localCurrency) }
+    var days by remember { mutableStateOf(overrides) }
+    val range = trip.range
+    val dates = remember(trip) { generateSequence(trip.start) { it.plusDays(1) }.takeWhile { !it.isAfter(trip.end) }.toList() }
+    val fmt = DateTimeFormatter.ofPattern("EEE d MMM")
+    val usedNow = (suggested + days.values).distinct()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Currencies for ${trip.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Default", style = MaterialTheme.typography.titleMedium)
+                        Text("Used on every day not set below", style = MaterialTheme.typography.bodySmall)
+                    }
+                    CurrencyPicker(default, { new ->
+                        default = new
+                        days = TripCurrencies.normalize(days, new, range)
+                    }, extra = usedNow)
+                }
+                HorizontalDivider()
+                dates.forEach { date ->
+                    val cur = TripCurrencies.on(date, default, days)
+                    val isLast = date == trip.end
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Day ${range.dayNumber(date)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(date.format(fmt), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        CurrencyPicker(cur, { picked -> days = TripCurrencies.set(days, date, picked, default, range) }, extra = usedNow)
+                        if (!isLast) {
+                            TextButton(onClick = { days = TripCurrencies.applyFrom(days, date, cur, default, range) }) {
+                                Text("Rest ↓", style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            Spacer(Modifier.width(64.dp))
+                        }
+                    }
+                }
+                Text(
+                    "“Rest ↓” uses that day's currency for every day after it, e.g. when you cross into the next country.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(default, days) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

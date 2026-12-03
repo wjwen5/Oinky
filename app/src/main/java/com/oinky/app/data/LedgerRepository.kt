@@ -100,11 +100,13 @@ class LedgerRepository(
     suspend fun classifier(): CategoryClassifier =
         CategoryClassifier(db.categoryRules().all().associate { it.phrase to it.category })
 
-    /** On a trip day, amounts without a currency default to the trip's local currency. */
+    /** On a trip day, amounts without a currency default to that day's trip currency. */
     suspend fun quickParser(pageDate: LocalDate): QuickEntryParser {
-        val trip = db.trips().covering(pageDate.toEpochDay())
+        val day = pageDate.toEpochDay()
+        val trip = db.trips().covering(day)
+        val tripCurrency = trip?.let { db.trips().dayCurrency(it.id, day) ?: it.localCurrency }
         return QuickEntryParser(
-            trip?.localCurrency ?: settings.mainCurrency.value, classifier(), today = { pageDate },
+            tripCurrency ?: settings.mainCurrency.value, classifier(), today = { pageDate },
             extraAliases = settings.quickEntryAliases(),
         )
     }

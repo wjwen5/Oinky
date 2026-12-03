@@ -47,6 +47,8 @@ data class DayUiState(
     /** Trips the editor can link an entry to (all trips, current one first). */
     val trips: List<TripEntity> = emptyList(),
     val stickers: List<DaySticker> = emptyList(),
+    /** On a trip day: that day's currency (the trip default unless the day was set differently). */
+    val tripCurrency: String? = null,
 ) {
     val tripDay: Int? get() = trip?.range?.dayNumber(date)
 
@@ -71,9 +73,11 @@ class DayViewModel(private val c: AppContainer, epochDay: Long) : ViewModel() {
         combine(c.ledger.observePhotos(epochDay), c.stickers.observeDay(epochDay)) { p, st -> p to st },
         c.ledger.observeTxns(epochDay),
         c.settings.mainCurrency,
-        combine(c.trips.observeTripOn(epochDay), c.trips.observeTrips()) { t, all -> t to all },
-    ) { day, (photos, stickers), txns, main, (trip, all) ->
-        DayUiState(date, day?.mood, photos, txns, main, trip, all.sortedByDescending { it.id == trip?.id }, stickers)
+        combine(c.trips.observeTripOn(epochDay), c.trips.observeTrips(), c.trips.observeCurrencyOn(epochDay)) { t, all, cur ->
+            Triple(t, all, cur)
+        },
+    ) { day, (photos, stickers), txns, main, (trip, all, tripCurrency) ->
+        DayUiState(date, day?.mood, photos, txns, main, trip, all.sortedByDescending { it.id == trip?.id }, stickers, tripCurrency)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayUiState(date))
 
@@ -150,7 +154,7 @@ class DayViewModel(private val c: AppContainer, epochDay: Long) : ViewModel() {
     fun openNew() {
         val s = state.value
         _editor.value = EditorRequest(
-            TxnDraft(date = date, currency = s.trip?.localCurrency ?: s.mainCurrency, tripId = s.trip?.id),
+            TxnDraft(date = date, currency = s.tripCurrency ?: s.mainCurrency, tripId = s.trip?.id),
             "New entry",
         )
     }
@@ -199,7 +203,7 @@ class DayViewModel(private val c: AppContainer, epochDay: Long) : ViewModel() {
         _scanning.value = true
         try {
             val file = c.ledger.copyToAppStorage(uri, "receipts")
-            val main = state.value.trip?.localCurrency ?: c.settings.mainCurrency.value
+            val main = state.value.tripCurrency ?: c.settings.mainCurrency.value
             val (receipt, _) = c.scanner.scan(Uri.fromFile(file), c.ledger.classifier(), main)
             if (receipt.total == null) _events.emit(DayEvent.Message("Couldn't read a total — please fill it in"))
             _editor.value = EditorRequest(

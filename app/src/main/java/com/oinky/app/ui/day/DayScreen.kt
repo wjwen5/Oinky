@@ -171,7 +171,7 @@ fun DayScreen(epochDay: Long, onBack: () -> Unit, onOpenDay: (LocalDate) -> Unit
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             QuickEntryBar(
-                tripCurrency = s.trip?.localCurrency?.takeIf { it != s.mainCurrency },
+                tripCurrency = s.tripCurrency?.takeIf { it != s.mainCurrency },
                 text = quick,
                 preview = preview,
                 scanning = scanning,
@@ -190,7 +190,7 @@ fun DayScreen(epochDay: Long, onBack: () -> Unit, onOpenDay: (LocalDate) -> Unit
             s.trip?.let { trip ->
                 item {
                     TripBadge(
-                        "${trip.emoji} Day ${s.tripDay} of ${trip.name} · amounts in ${trip.localCurrency}",
+                        "${trip.emoji} Day ${s.tripDay} of ${trip.name} · amounts in ${s.tripCurrency ?: trip.localCurrency}",
                         Modifier.padding(horizontal = Tokens.Space.gutter).clickable { onOpenTrip(trip.id) },
                     )
                 }

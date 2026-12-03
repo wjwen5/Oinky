@@ -12,6 +12,13 @@ import com.oinky.core.Countries
 import com.oinky.core.TripMath
 import com.oinky.core.WorldMapData
 import kotlinx.coroutines.Dispatchers
+import java.time.LocalDate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.oinky.core.TripCurrencies
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +31,7 @@ import kotlin.coroutines.resume
 /** A search hit for "add a place to this trip". */
 data class PlaceCandidate(val name: String, val countryCode: String, val lat: Double, val lon: Double, val detail: String)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TripRepository(
     private val context: Context,
     private val db: AppDatabase,
@@ -57,6 +65,7 @@ class TripRepository(
             db.trips().releaseDateLinkedOutside(id, old.startEpochDay, old.endEpochDay, trip.startEpochDay, trip.endEpochDay)
         }
         db.trips().claimTxns(id, trip.startEpochDay, trip.endEpochDay)
+        db.trips().pruneDayCurrencies(id, trip.startEpochDay, trip.endEpochDay)
         WidgetRefresher.request(context)
         return id
     }
@@ -79,7 +88,34 @@ class TripRepository(
         WidgetRefresher.request(context)
     }
 
+    // ---- Per-day currencies ----------------------------------------------------------------
+
+    fun observeDayCurrencies(tripId: Long): Flow<Map<LocalDate, String>> =
+        db.trips().observeDayCurrencies(tripId).map { rows -> rows.associate { LocalDate.ofEpochDay(it.epochDay) to it.currency } }
+
+    /** The currency for [day]: the trip's override for that day, else its default; null when not on a trip. */
+    suspend fun currencyOn(day: Long): String? {
+        val trip = db.trips().covering(day) ?: return null
+        return db.trips().dayCurrency(trip.id, day) ?: trip.localCurrency
+    }
+
+    fun observeCurrencyOn(day: Long): Flow<String?> = db.trips().observeCovering(day).flatMapLatest { trip ->
+        if (trip == null) flowOf(null) else db.trips().observeDayCurrency(trip.id, day).map { it ?: trip.localCurrency }
+    }
+
+    /** Replaces the trip's per-day currencies; days matching the default aren't stored. */
+    suspend fun setDayCurrencies(trip: TripEntity, overrides: Map<LocalDate, String>) {
+        val rows = TripCurrencies.normalize(overrides, trip.localCurrency, trip.range)
+            .map { (d, c) -> TripDayCurrencyEntity(trip.id, d.toEpochDay(), c) }
+        db.withTransaction {
+            db.trips().clearDayCurrencies(trip.id)
+            if (rows.isNotEmpty()) db.trips().insertDayCurrencies(rows)
+        }
+        WidgetRefresher.request(context)
+    }
+
     suspend fun deleteTrip(trip: TripEntity) {
+        db.trips().clearDayCurrencies(trip.id)
         db.trips().releaseAllTxns(trip.id)
         db.trips().deletePlacesOf(trip.id)
         db.trips().delete(trip)

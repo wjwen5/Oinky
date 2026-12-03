@@ -71,6 +71,7 @@ data class WidgetData(
     val mainCurrency: String = "SGD",
     val trip: TripEntity? = null,
     val tripFlag: String? = null,
+    val tripCurrency: String? = null,
     /** The user's mood faces, best first; sticker faces carry a small decoded bitmap. */
     val faces: List<WidgetFace> = Mood.entries.map { WidgetFace(MoodFace.default(it), null) },
 )
@@ -99,10 +100,11 @@ class OinkyWidget : GlanceAppWidget() {
     private fun todayFlow(context: Context, today: LocalDate): Flow<WidgetData> {
         val c = (context.applicationContext as OinkyApp).container
         val day = today.toEpochDay()
-        val tripWithFlag: Flow<Pair<TripEntity?, String?>> = c.trips.observeTripOn(day).flatMapLatest { trip ->
-            if (trip == null) flowOf(null to null)
-            else c.trips.observePlaces(trip.id).map { places ->
-                trip to (places.firstOrNull()?.let { Countries.flag(it.countryCode) } ?: trip.emoji)
+        // Trip, its flag, and today's currency on it (the trip default unless today was set differently).
+        val tripInfo: Flow<Triple<TripEntity?, String?, String?>> = c.trips.observeTripOn(day).flatMapLatest { trip ->
+            if (trip == null) flowOf(Triple(null, null, null))
+            else combine(c.trips.observePlaces(trip.id), c.trips.observeCurrencyOn(day)) { places, cur ->
+                Triple(trip, places.firstOrNull()?.let { Countries.flag(it.countryCode) } ?: trip.emoji, cur)
             }
         }
         val faces = c.settings.moodFaces.map { list ->
@@ -112,9 +114,9 @@ class OinkyWidget : GlanceAppWidget() {
             c.ledger.observeDay(day),
             c.ledger.observeTxns(day),
             c.settings.mainCurrency,
-            tripWithFlag,
+            tripInfo,
             faces,
-        ) { entry, txns, main, (trip, flag), widgetFaces ->
+        ) { entry, txns, main, (trip, flag, tripCurrency), widgetFaces ->
             WidgetData(
                 date = today,
                 mood = entry?.mood,
@@ -123,6 +125,7 @@ class OinkyWidget : GlanceAppWidget() {
                 mainCurrency = main,
                 trip = trip,
                 tripFlag = flag,
+                tripCurrency = tripCurrency,
                 faces = widgetFaces,
             )
         }
@@ -166,7 +169,7 @@ class OinkyWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(8.dp))
 
             // Pill → floating quick-entry dialog.
-            val hint = d.trip?.localCurrency?.takeIf { it != d.mainCurrency }?.let { "1500 ramen ($it)…" } ?: "rm135 on dinner…"
+            val hint = d.tripCurrency?.takeIf { it != d.mainCurrency }?.let { "1500 ramen ($it)…" } ?: "rm135 on dinner…"
             Box(
                 modifier = GlanceModifier.fillMaxWidth().background(colors.primaryContainer).cornerRadius(20.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp)

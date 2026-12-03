@@ -162,3 +162,14 @@ data class DayStickerEntity(
 
 /** A day sticker joined with its image path, for display. */
 data class DaySticker(val id: Long, val epochDay: Long, val stickerId: Long, val rotation: Float, val path: String)
+
+/**
+ * A trip day whose currency differs from the trip's default, e.g. day 5 onwards in KRW on a
+ * Japan + Korea trip. Days without a row use [TripEntity.localCurrency].
+ */
+@Entity(tableName = "trip_day_currencies", primaryKeys = ["tripId", "epochDay"])
+data class TripDayCurrencyEntity(
+    val tripId: Long,
+    val epochDay: Long,
+    val currency: String,
+)

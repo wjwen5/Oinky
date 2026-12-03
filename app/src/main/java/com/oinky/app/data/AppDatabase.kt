@@ -1,6 +1,7 @@
 package com.oinky.app.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -164,6 +165,26 @@ interface TripDao {
 
     @Query("SELECT * FROM transactions WHERE tripId IS NOT NULL")
     fun observeAllTripTxns(): Flow<List<TxnEntity>>
+
+    // ---- Per-day currencies ----
+
+    @Query("SELECT * FROM trip_day_currencies WHERE tripId = :tripId ORDER BY epochDay")
+    fun observeDayCurrencies(tripId: Long): Flow<List<TripDayCurrencyEntity>>
+
+    @Query("SELECT currency FROM trip_day_currencies WHERE tripId = :tripId AND epochDay = :day")
+    suspend fun dayCurrency(tripId: Long, day: Long): String?
+
+    @Query("SELECT currency FROM trip_day_currencies WHERE tripId = :tripId AND epochDay = :day")
+    fun observeDayCurrency(tripId: Long, day: Long): Flow<String?>
+
+    @Query("DELETE FROM trip_day_currencies WHERE tripId = :tripId")
+    suspend fun clearDayCurrencies(tripId: Long)
+
+    @Query("DELETE FROM trip_day_currencies WHERE tripId = :tripId AND (epochDay < :from OR epochDay > :to)")
+    suspend fun pruneDayCurrencies(tripId: Long, from: Long, to: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDayCurrencies(rows: List<TripDayCurrencyEntity>)
 }
 
 @Dao
@@ -229,10 +250,12 @@ interface CategoryRuleDao {
     entities = [
         DayEntry::class, PhotoEntity::class, TxnEntity::class, RecurringEntity::class,
         RateEntity::class, CategoryRule::class, TripEntity::class, TripPlaceEntity::class,
-        StickerEntity::class, DayStickerEntity::class,
+        StickerEntity::class, DayStickerEntity::class, TripDayCurrencyEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
+    // 2 -> 3 only adds trip_day_currencies; Room derives it from app/schemas/…/2.json.
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -247,7 +270,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Bump with a Migration whenever an entity changes; backups record it too. */
-        const val VERSION = 2
+        const val VERSION = 3
         const val FILE_NAME = "oinky.db"
 
         fun build(context: Context): AppDatabase =

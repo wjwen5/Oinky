@@ -94,9 +94,9 @@ fun TripEditorDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Local currency", style = MaterialTheme.typography.labelLarge)
+                        Text("Default currency", style = MaterialTheme.typography.labelLarge)
                         Text(
-                            "Quick entries on trip days default to it",
+                            "Visiting several countries? Set other currencies for some days on the trip page.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
